@@ -1679,7 +1679,7 @@ Settings_general()
 {
 	local
 	global vars, settings
-	static fSize, wOnOff
+	static fSize, wOnOff, wLanguage
 
 	GUI := "settings_menu" vars.settings.GUI_toggle, x_anchor := vars.settings.x_anchor
 
