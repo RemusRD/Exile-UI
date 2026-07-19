@@ -3536,7 +3536,7 @@ Leveltracker_Timer(mode := "")
 		}
 		Else If (mode = "pause") && (timer.current_act != 11)
 		{
-			If !InStr(timer.name, ",") && RegExMatch(vars.log.areaID, "i)^(1_1_1|1_1_town|g1_1|g1_town)$")
+			If !InStr(timer.name, ",")
 			{
 				FormatTime, date,, ShortDate
 				FormatTime, time,, Time
@@ -3602,7 +3602,17 @@ Leveltracker_TimerCSV()
 		FileRead, csv, % "exports\campaign runs" (vars.poe_version ? " (PoE 2)" : "") ".csv"
 	If InStr(csv, vars.leveltracker.timer.name)
 		FileAppend, % (append := ","""FormatSeconds(vars.leveltracker.timer.current_split) ".00"""), % "exports\campaign runs" (vars.poe_version ? " (PoE 2)" : "") ".csv"
-	Else FileAppend, % (append := "`n"""vars.leveltracker.timer.name ""","""FormatSeconds(vars.leveltracker.timer.current_split) ".00"""), % "exports\campaign runs" (vars.poe_version ? " (PoE 2)" : "") ".csv"
+	Else
+	{
+		section := "current run" settings.leveltracker.profile, ini := IniBatchRead("ini" vars.poe_version "\leveling tracker.ini", section)
+		append := "`n"""vars.leveltracker.timer.name """"
+		Loop, % vars.leveltracker.timer.current_act
+		{
+			split := ini[section]["act " A_Index]
+			append .= ","""(Blank(split) ? "" : FormatSeconds(split) ".00") """"
+		}
+		FileAppend, % append, % "exports\campaign runs" (vars.poe_version ? " (PoE 2)" : "") ".csv"
+	}
 	csv .= append
 }
 
