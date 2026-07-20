@@ -69,6 +69,8 @@
 		StringSend("areaID=" vars.log.areaID)
 
 	vars.log.level := !vars.log.level ? 0 : vars.log.level
+	If settings.features.leveltracker
+		Leveltracker_RunEvent("run_recovered", vars.log.date_time)
 	If !mode
 		vars.log.access_time := A_TickCount - start
 }
@@ -346,8 +348,8 @@ Log_Loop(mode := 0)
 
 	If log_content.Count()
 	{
-		auto_track := "a"
-		Log_Parse(log_content, areaID, areaname, areaseed, arealevel, areatier, act, level, date_time, character_class, auto_track)
+		auto_track := "a", area_events := []
+		Log_Parse(log_content, areaID, areaname, areaseed, arealevel, areatier, act, level, date_time, character_class, auto_track, area_events)
 		Loop, Parse, % vars.log.parsing, `,, %A_Space%
 		{
 			If Blank(%A_LoopField%)
@@ -406,6 +408,8 @@ Log_Loop(mode := 0)
 			timer := vars.leveltracker.timer
 			If IsNumber(timer.current_split) && (timer.current_split != timer.current_split0)
 				IniWrite, % (timer.current_split0 := timer.current_split), % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, time
+			If !timer.pause
+				Leveltracker_RunEvent("run_paused")
 			vars.leveltracker.timer.pause := -1
 
 			If vars.leveltracker.skilltree_schematics.GUI
@@ -414,6 +418,12 @@ Log_Loop(mode := 0)
 			If LLK_Overlay(vars.hwnd.leveltracker.main, "check") && vars.leveltracker.guide.import.Count()
 				Leveltracker_Progress(1)
 			Else Leveltracker_Toggle("destroy"), vars.hwnd.leveltracker.main := ""
+		}
+		If settings.features.leveltracker
+		{
+			Leveltracker_RunEvent("run_recovered", vars.log.date_time)
+			For index, area_event in area_events
+				Leveltracker_RunEvent("zone_entered", area_event.log_timestamp, area_event)
 		}
 		If IsNumber(auto_track)
 			LLK_ToolTip(Lang_Trans("lvltracker_autotrack") "`n" LLK_StringCase(settings.general.character) " (" vars.log.level ")", 3, vars.monitor.x + vars.monitor.w/2, vars.monitor.y,, "Lime", settings.general.fSize * 2,, 150, 1,, 1)
@@ -445,7 +455,7 @@ Log_Loop(mode := 0)
 	Leveltracker_Timer()
 }
 
-Log_Parse(content, ByRef areaID, ByRef areaname, ByRef areaseed, ByRef arealevel, ByRef areatier, ByRef act, ByRef level, ByRef date_time, ByRef character_class, ByRef auto_track)
+Log_Parse(content, ByRef areaID, ByRef areaname, ByRef areaseed, ByRef arealevel, ByRef areatier, ByRef act, ByRef level, ByRef date_time, ByRef character_class, ByRef auto_track, area_events := "")
 {
 	local
 	global vars, settings, db
@@ -470,6 +480,8 @@ Log_Parse(content, ByRef areaID, ByRef areaname, ByRef areaseed, ByRef arealevel
 			Else If vars.poe_version && (parse - 64 > 0)
 				areatier := (parse - 64 < 10 ? "0" : "") parse - 64
 			Else areatier := arealevel
+			If IsObject(area_events)
+				area_events.Push({"area_id": areaID, "area_name": areaname, "area_seed": areaseed, "area_level": arealevel, "act": act, "log_timestamp": date_time})
 		}
 		Else If InStr(loopfield, " connected to ") && InStr(loopfield, ".login.") || InStr(loopfield, "*****")
 			areaID := "login"
