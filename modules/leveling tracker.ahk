@@ -15,17 +15,30 @@
 	}
 
 	settings.leveltracker := {}, ini := IniBatchRead("ini" vars.poe_version "\leveling tracker.ini")
-	profile := settings.leveltracker.profile := !Blank(check := ini.settings["profile"]) ? check : ""
+	profile := settings.leveltracker.profile := !Blank(check := ini.settings["profile"]) ? check : "", section := "current run" profile
 
-	If !LLK_HasKey(ini, "current run" profile)
+	If !LLK_HasKey(ini, section)
 	{
-		IniWrite, % "", % "ini" vars.poe_version "\leveling tracker.ini", % "current run" profile, name
-		IniWrite, 0, % "ini" vars.poe_version "\leveling tracker.ini", % "current run" profile, time
+		ini[section] := {"name": "", "time": 0}
+		IniWrite, % "", % "ini" vars.poe_version "\leveling tracker.ini", % section, name
+		IniWrite, 0, % "ini" vars.poe_version "\leveling tracker.ini", % section, time
 		Loop, % vars.poe_version ? 7 : 10
-			IniWrite, % "", % "ini" vars.poe_version "\leveling tracker.ini", % "current run" profile, act %A_Index%
+			IniWrite, % (ini[section]["act " A_Index] := ""), % "ini" vars.poe_version "\leveling tracker.ini", % section, act %A_Index%
 	}
-	Else If vars.poe_version && !ini["current run" profile].HasKey("act 7")
-		IniWrite, % (ini["current run" profile]["act 7"] := ""), % "ini" vars.poe_version "\leveling tracker.ini", % "current run" profile, act 7
+	Else
+	{
+		transition_act := ini[section]["transition act"], transition_split := ini[section]["transition split"]
+		If IsNumber(transition_act) && IsNumber(transition_split)
+		{
+			IniWrite, % (ini[section]["act " transition_act] := transition_split), % "ini" vars.poe_version "\leveling tracker.ini", % section, act %transition_act%
+			IniWrite, % (ini[section].time := 0), % "ini" vars.poe_version "\leveling tracker.ini", % section, time
+		}
+		IniDelete, % "ini" vars.poe_version "\leveling tracker.ini", % section, transition act
+		IniDelete, % "ini" vars.poe_version "\leveling tracker.ini", % section, transition split
+
+		If vars.poe_version && !ini[section].HasKey("act 7")
+			IniWrite, % (ini[section]["act 7"] := ""), % "ini" vars.poe_version "\leveling tracker.ini", % section, act 7
+	}
 
 	vars.leveltracker.characters := []
 	Loop, Files, % "ini" vars.poe_version "\leveling guide*.ini"
@@ -153,12 +166,14 @@
 	If !IsObject(vars.leveltracker.guide)
 		vars.leveltracker.guide := {}
 
-	vars.leveltracker.timer := {"name": ini["current run" profile].name, "current_split": !Blank(check := ini["current run" profile].time) ? check : 0, "current_act": 1, "total_time": 0, "pause": -1}
+	vars.leveltracker.timer := {"name": ini[section].name, "current_split": !Blank(check := ini[section].time) ? check : 0, "current_act": 1, "total_time": 0, "pause": -1
+		, "run_id": ini[section]["run id"], "run_status": ini[section]["run status"]
+		, "event_sequence": !Blank(check := ini[section]["event sequence"]) ? check : 0}
 	vars.leveltracker.timer.current_split0 := vars.leveltracker.timer.current_split
 	Loop, % vars.poe_version ? 8 : 11
 	{
 		vars.leveltracker.timer.current_act := A_Index
-		If Blank(check := ini["current run" profile]["act " A_Index])
+		If Blank(check := ini[section]["act " A_Index])
 		{
 			If vars.poe_version && (A_Index = 8)
 				vars.leveltracker.timer.current_act := 11
@@ -3523,9 +3538,16 @@ Leveltracker_Timer(mode := "")
 		{
 			If LLK_Progress(vars.hwnd.leveltracker.reset_bar, "RButton")
 			{
+				If timer.run_id && (timer.run_status = "active") && !Leveltracker_RunEvent("run_abandoned")
+					Return
 				Leveltracker_ProgressReset(settings.leveltracker.profile)
 				IniWrite, % "", % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, name
 				IniWrite, 0, % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, time
+				IniWrite, % "", % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, run id
+				IniWrite, % "", % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, run status
+				IniWrite, 0, % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, event sequence
+				IniDelete, % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, transition act
+				IniDelete, % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, transition split
 				Loop, % vars.poe_version ? 7 : 10
 					IniWrite, % "", % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, act %A_Index%
 				vars.leveltracker.Delete("timer")
@@ -3543,6 +3565,8 @@ Leveltracker_Timer(mode := "")
 				timer.name := date ", " time
 				IniWrite, % """"timer.name """", % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, name
 				new_run := 1
+				Leveltracker_RunEvent("run_started")
+				Leveltracker_RunEvent("zone_entered")
 			}
 			LLK_ToolTip(new_run ? Lang_Trans("lvltracker_timermessage", 1) : (timer.pause != 0) ? Lang_Trans("lvltracker_timermessage", 2) : Lang_Trans("lvltracker_timermessage", 3),, vars.leveltracker.coords.x1 + vars.leveltracker.coords.w / 2, yTooltip,, "lime",,,, 1)
 			timer.pause := !timer.pause ? -1 : 0 ;-1 specifies a manual pause by the user (as opposed to automatic pause after logging in or -- if set up this way -- entering a hideout)
@@ -3550,6 +3574,8 @@ Leveltracker_Timer(mode := "")
 			GuiControl, movedraw, % vars.hwnd.leveltracker.timer_total
 			GuiControl, % "+c" (timer.pause ? "Gray" : "White"), % vars.hwnd.leveltracker.timer_act
 			GuiControl, movedraw, % vars.hwnd.leveltracker.timer_act
+			If !new_run
+				Leveltracker_RunEvent(timer.pause ? "run_paused" : "run_resumed")
 		}
 		Return
 	}
@@ -3568,16 +3594,29 @@ Leveltracker_Timer(mode := "")
 		timer.current_split += (timer.current_act = 11) ? 0 : 1, timer.pause := (timer.current_act = 11) ? 1 : 0
 		If vars.log.act && (timer.current_act + 1 = vars.log.act) ;player enters the next act: save previous act's time, add it to total time, then reset it
 		{
+			section := "current run" settings.leveltracker.profile
+			IniWrite, % (timer.current_split0 := timer.current_split), % "ini" vars.poe_version "\leveling tracker.ini", % section, time
+			If !Leveltracker_RunEvent("act_split")
+			{
+				timer.pause := -1
+				Return
+			}
+			IniWrite, % timer.current_split, % "ini" vars.poe_version "\leveling tracker.ini", % section, transition split
+			IniWrite, % timer.current_act, % "ini" vars.poe_version "\leveling tracker.ini", % section, transition act
 			IniWrite, % timer.current_split, % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, % "act "timer.current_act
+			IniWrite, 0, % "ini" vars.poe_version "\leveling tracker.ini", % section, time
+			IniDelete, % "ini" vars.poe_version "\leveling tracker.ini", % section, transition act
+			IniDelete, % "ini" vars.poe_version "\leveling tracker.ini", % section, transition split
 			If InStr(timer.name, ",")
 				Leveltracker_TimerCSV()
 			timer.total_time += timer.current_split, timer.current_act += 1, timer.current_act := (vars.poe_version && timer.current_act = 8) ? 11 : timer.current_act
 			timer.current_split := (timer.current_act = 11) ? timer.current_split : 0
+			timer.current_split0 := timer.current_split
 			act := (timer.current_act = 11 ? (vars.poe_version ? 7 : 10) : timer.current_act), act := vars.leveltracker.acts[act]
 			GuiControl, Text, % vars.hwnd.leveltracker.timer_button, % act
 			IniWrite, % timer.current_split, % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, time
 			If (timer.current_act = 11)
-				Leveltracker_Progress(1)
+				Leveltracker_RunEvent("run_completed"), Leveltracker_Progress(1)
 		}
 		Else If timer.current_split && !Mod(timer.current_split, 60) && (timer.current_split != timer.current_split0) ;save current time every minute as backup for potential crashes
 			IniWrite, % (timer.current_split0 := timer.current_split), % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, time
@@ -3587,6 +3626,95 @@ Leveltracker_Timer(mode := "")
 			GuiControl, Text, % vars.hwnd.leveltracker.timer_act, % FormatSeconds(timer.current_split, 0)
 		}
 	}
+}
+
+Leveltracker_RunEvent(event_type, log_timestamp := "", area_event := "")
+{
+	local
+	global vars, settings, db, Json
+	static recovered := {}
+
+	If !IsObject(vars.leveltracker.timer)
+		Return 1
+
+	timer := vars.leveltracker.timer, section := "current run" settings.leveltracker.profile
+	If (event_type = "run_started")
+	{
+		timer.run_id := A_NowUTC "-" A_TickCount
+		timer.run_status := "active", timer.event_sequence := 0
+		IniWrite, % timer.run_id, % "ini" vars.poe_version "\leveling tracker.ini", % section, run id
+		IniWrite, % timer.run_status, % "ini" vars.poe_version "\leveling tracker.ini", % section, run status
+		IniWrite, 0, % "ini" vars.poe_version "\leveling tracker.ini", % section, event sequence
+	}
+	Else If (event_type = "run_recovered") && (timer.current_act = 11)
+	{
+		If timer.run_id && (timer.run_status = "active")
+			event_type := "run_completed"
+		Else Return 1
+	}
+	Else If (event_type = "run_recovered")
+	{
+		If !InStr(timer.name, ",") || (timer.run_status = "completed") || (timer.run_status = "abandoned")
+			Return 1
+		If !timer.run_id
+		{
+			timer.run_id := A_NowUTC "-" A_TickCount
+			timer.event_sequence := 0
+			IniWrite, % timer.run_id, % "ini" vars.poe_version "\leveling tracker.ini", % section, run id
+			IniWrite, 0, % "ini" vars.poe_version "\leveling tracker.ini", % section, event sequence
+		}
+		timer.run_status := "active"
+		IniWrite, % timer.run_status, % "ini" vars.poe_version "\leveling tracker.ini", % section, run status
+		If recovered[timer.run_id]
+			Return 1
+	}
+	Else If !timer.run_id || (timer.run_status != "active")
+		Return 1
+
+	area_id := IsObject(area_event) ? area_event.area_id : vars.log.areaID
+	area_name := IsObject(area_event) ? area_event.area_name : vars.log.areaname
+	area_seed := IsObject(area_event) ? area_event.area_seed : vars.log.areaseed
+	area_level := IsObject(area_event) ? area_event.area_level : vars.log.arealevel
+	area_act := IsObject(area_event) ? area_event.act : vars.log.act
+	If !area_name && IsObject(db.leveltracker.areaIDs[area_id])
+		area_name := db.leveltracker.areaIDs[area_id].name
+	area_type := InStr(area_id, "hideout") ? "hideout" : InStr(area_id, "_town") ? "town" : area_act ? "campaign" : "other"
+	event_act := (event_type = "act_split") ? timer.current_act : area_act
+	sequence := timer.event_sequence + 1
+	terminal := (event_type = "run_completed") || (event_type = "run_abandoned")
+	stable_id := terminal || (event_type = "act_split")
+	event_id := stable_id ? timer.run_id "-" event_type : timer.run_id "-" sequence
+	If (event_type = "act_split")
+		event_id .= "-" event_act
+	event := {"schema_version": 1, "event": event_type, "event_id": event_id
+		, "run_id": timer.run_id, "run_name": timer.name, "sequence": sequence
+		, "recorded_at": A_NowUTC, "log_timestamp": log_timestamp
+		, "game": vars.poe_version ? "poe2" : "poe1", "profile": settings.leveltracker.profile, "character": settings.general.character
+		, "elapsed_seconds": timer.total_time + (timer.current_act = 11 ? 0 : timer.current_split)
+		, "area_id": area_id, "area_name": area_name, "area_type": area_type, "area_seed": area_seed
+		, "area_level": area_level, "act": event_act, "character_level": vars.log.level}
+	path := "exports\campaign run events" (vars.poe_version ? " (PoE 2)" : "") ".jsonl"
+	If !FileExist("exports")
+		FileCreateDir, exports
+	If (event_type != "act_split") && IsNumber(timer.current_split) && (timer.current_split != timer.current_split0)
+		IniWrite, % (timer.current_split0 := timer.current_split), % "ini" vars.poe_version "\leveling tracker.ini", % section, time
+	timer.event_sequence := sequence
+	IniWrite, % timer.event_sequence, % "ini" vars.poe_version "\leveling tracker.ini", % section, event sequence
+	FileAppend, % Json.Dump(event) "`r`n", % path, UTF-8-RAW
+	If ErrorLevel
+	{
+		LLK_Log("could not append campaign run event to " path)
+		Return 0
+	}
+
+	If (event_type = "run_recovered")
+		recovered[timer.run_id] := 1
+	Else If terminal
+	{
+		timer.run_status := (event_type = "run_completed") ? "completed" : "abandoned"
+		IniWrite, % timer.run_status, % "ini" vars.poe_version "\leveling tracker.ini", % section, run status
+	}
+	Return 1
 }
 
 Leveltracker_TimerCSV()

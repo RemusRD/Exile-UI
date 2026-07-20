@@ -2894,6 +2894,8 @@ Settings_leveltracker2(cHWND := "")
 		IniWrite, % (settings.features.leveltracker := !settings.features.leveltracker), % "ini" vars.poe_version "\config.ini", features, enable leveling guide
 		If !settings.features.leveltracker && IsNumber(timer.current_split) && (timer.current_split != timer.current_split0) ;save current timer state
 			IniWrite, % (timer.current_split0 := timer.current_split), % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, time
+		If !settings.features.leveltracker && !timer.pause
+			Leveltracker_RunEvent("run_paused")
 		Leveltracker_Toggle("destroy"), LLK_Overlay(vars.hwnd.geartracker.main, "destroy")
 		vars.leveltracker := "", vars.hwnd.Delete("leveltracker"), vars.hwnd.Delete("geartracker")
 		If settings.features.leveltracker
@@ -2909,6 +2911,8 @@ Settings_leveltracker2(cHWND := "")
 		IniWrite, % (settings.leveltracker.timer := !settings.leveltracker.timer), % "ini" vars.poe_version "\leveling tracker.ini", settings, enable timer
 		If !settings.leveltracker.timer && IsNumber(timer.current_split) && (timer.current_split != timer.current_split0)
 			IniWrite, % (timer.current_split0 := timer.current_split), % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, time
+		If !settings.leveltracker.timer && !timer.pause
+			Leveltracker_RunEvent("run_paused")
 		If LLK_Overlay(vars.hwnd.leveltracker.main, "check")
 			Leveltracker_Progress(1)
 		vars.leveltracker.timer.pause := -1
@@ -3091,12 +3095,14 @@ Settings_leveltracker2(cHWND := "")
 		timer := vars.leveltracker.timer
 		If IsNumber(timer.current_split) && (timer.current_split != timer.current_split0)
 			IniWrite, % (timer.current_split0 := timer.current_split), % "ini" vars.poe_version "\leveling tracker.ini", % "current run" settings.leveltracker.profile, time
+		If !timer.pause
+			Leveltracker_RunEvent("run_paused")
 		settings.leveltracker.profile := target_profile, vars.leveltracker.timer.pause := -1
 		IniWrite, % settings.leveltracker.profile, % "ini" vars.poe_version "\leveling tracker.ini", Settings, profile
 
 		If vars.leveltracker.skilltree_schematics.GUI
 			Leveltracker_PobSkilltree("close")
-		Init_leveltracker(), Leveltracker_Load()
+		Init_leveltracker(), Leveltracker_Load(), Leveltracker_RunEvent("run_recovered", vars.log.date_time)
 
 		If LLK_Overlay(vars.hwnd.leveltracker.main, "check") && vars.leveltracker.guide.import.Count()
 			Leveltracker_Progress(1)
